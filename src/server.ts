@@ -58,6 +58,9 @@ createServer(async (req, res) => {
       } catch {
         return send(res, 400, { error: "invalid JSON" });
       }
+      if (typeof json !== "object" || json === null || Array.isArray(json)) {
+        return send(res, 400, { error: "expected a JSON object" });
+      }
     }
     if (req.method === "POST" && url.pathname === "/api/signup") {
       const price = await ensurePrice(1999);

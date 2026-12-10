@@ -62,8 +62,9 @@
         if (result.approvalUrl) return (window.location.href = result.approvalUrl);
         $("result").hidden = false;
         $("result").textContent = JSON.stringify({ ...signup, ...result }, null, 2);
-        $("card").hidden = result.status === "active";
-        $("pay").disabled = false;
+        // Only a decline lets the customer try another card. A pending charge may still succeed.
+        $("card").hidden = result.status !== "declined";
+        $("pay").disabled = result.status !== "declined";
       });
       secureFields.addEventListener(SecureFields.Events.CARD_VAULT_FAILURE, () => {
         $("pay").disabled = false;
