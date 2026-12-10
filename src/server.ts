@@ -50,6 +50,7 @@ createServer(async (req, res) => {
       const result = await completeSignup({
         subscriptionId: json.subscriptionId,
         paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
+        attemptId: json.attemptId,
       });
       return send(res, 200, { status: result.status, transaction: result.transaction.id, approvalUrl: result.approvalUrl });
     }
@@ -57,11 +58,12 @@ createServer(async (req, res) => {
       const result = await updateCardAndPay({
         subscriptionId: json.subscriptionId,
         paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
+        attemptId: json.attemptId,
       });
       return send(res, 200, { transaction: result.transaction.status, invoice: result.invoice.status });
     }
     if (req.method === "POST" && url.pathname === "/api/refunds") {
-      return send(res, 200, await refundInvoice(json.invoiceId, json.amount));
+      return send(res, 200, await refundInvoice(json.invoiceId, json.refundId, json.amount));
     }
     send(res, 404, { error: "not found" });
   } catch (error) {

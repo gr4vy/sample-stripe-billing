@@ -16,12 +16,14 @@ async function paymentRecordFor(invoiceId: string): Promise<string> {
 }
 
 // Refund in Gr4vy first, then mirror the refund to Stripe and issue a credit note.
-export async function refundInvoice(invoiceId: string, amount?: number) {
+// The caller sends one ID for each refund it asks for, so a repeated request refunds once
+// and a second refund of the same amount is a new refund.
+export async function refundInvoice(invoiceId: string, refundId: string, amount?: number) {
   const invoice = await stripe.invoices.retrieve(invoiceId);
   const transaction = await paidTransactionFor(invoiceId);
   const value = amount ?? transaction.capturedAmount - transaction.refundedAmount;
 
-  let refund = await gr4vy.transactions.refunds.create({ amount: value }, transaction.id, undefined, `${invoiceId}-refund-${value}`);
+  let refund = await gr4vy.transactions.refunds.create({ amount: value }, transaction.id, undefined, `${invoiceId}-refund-${refundId}`);
   for (let i = 0; refund.status === "processing" && i < 30; i++) {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     refund = await gr4vy.refunds.get(refund.id);
