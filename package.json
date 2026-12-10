@@ -1,0 +1,23 @@
+{
+  "name": "sample-stripe-billing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/server.ts",
+    "poll": "node --env-file=.env scripts/poll-events.ts",
+    "e2e": "node --env-file=.env scripts/e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gr4vy/sdk": "^2.4.60",
+    "stripe": "^23.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

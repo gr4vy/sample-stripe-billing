@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stripe Billing with Gr4vy - example sign-up</title>
+  <script src="https://cdn.{{GR4VY_ID}}.gr4vy.app/secure-fields/latest/secure-fields.js"></script>
+  <link rel="stylesheet" href="https://cdn.{{GR4VY_ID}}.gr4vy.app/secure-fields/latest/secure-fields.css">
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 420px; margin: 48px auto; padding: 0 16px; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input, .field { display: block; width: 100%; box-sizing: border-box; height: 40px; border: 1px solid #ccc; border-radius: 6px; padding: 0 10px; }
+    .row { display: flex; gap: 12px; } .row > div { flex: 1; }
+    button { margin-top: 20px; width: 100%; height: 44px; border: 0; border-radius: 6px; background: #0069ed; color: #fff; font-weight: 600; }
+    button:disabled { opacity: .5; } #terms { color: #555; font-size: 13px; } pre { background: #f5f5f5; padding: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Example plan</h1>
+  <p id="terms">Loading...</p>
+  <form id="signup">
+    <label for="email">Email</label>
+    <input id="email" type="email" value="buyer@example.com" required>
+    <button id="start" type="submit">Continue</button>
+  </form>
+  <form id="card" hidden>
+    <label>Card number</label><div class="field" id="cc-number"></div>
+    <div class="row">
+      <div><label>Expiry</label><div class="field" id="cc-expiry"></div></div>
+      <div><label>CVV</label><div class="field" id="cc-cvv"></div></div>
+    </div>
+    <button id="pay" type="submit">Subscribe</button>
+  </form>
+  <pre id="result" hidden></pre>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const post = (path, data) =>
+      fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })
+        .then((r) => r.json());
+    let signup;
+    $("terms").textContent = "$19.99 a month. Your card is stored and charged each month until you cancel.";
+
+    $("signup").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      $("start").disabled = true;
+      // Creates the Stripe customer, the incomplete subscription and a Gr4vy checkout session.
+      signup = await post("/api/signup", { email: $("email").value });
+      const secureFields = new SecureFields({
+        gr4vyId: "{{GR4VY_ID}}",
+        environment: "{{GR4VY_ENVIRONMENT}}",
+        sessionId: signup.checkoutSessionId,
+      });
+      secureFields.addCardNumberField("#cc-number");
+      secureFields.addExpiryDateField("#cc-expiry");
+      secureFields.addSecurityCodeField("#cc-cvv");
+      secureFields.addEventListener(SecureFields.Events.CARD_VAULT_SUCCESS, async () => {
+        // The card is in the checkout session; the server charges the first invoice with it.
+        const result = await post("/api/signup/complete", {
+          subscriptionId: signup.subscriptionId,
+          checkoutSessionId: signup.checkoutSessionId,
+        });
+        if (result.approvalUrl) return (window.location.href = result.approvalUrl);
+        $("result").hidden = false;
+        $("result").textContent = JSON.stringify({ ...signup, ...result }, null, 2);
+        $("card").hidden = result.status === "active";
+        $("pay").disabled = false;
+      });
+      secureFields.addEventListener(SecureFields.Events.CARD_VAULT_FAILURE, () => {
+        $("pay").disabled = false;
+        alert("Check the card details and try again.");
+      });
+      $("card").addEventListener("submit", (e) => { e.preventDefault(); $("pay").disabled = true; secureFields.submit(); });
+      $("signup").hidden = true;
+      $("card").hidden = false;
+    });
+  </script>
+</body>
+</html>

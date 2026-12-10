@@ -1,0 +1,71 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
+import { config } from "./config.ts";
+import { stripe } from "./clients.ts";
+import { startSignup, completeSignup } from "./signup.ts";
+import { updateCardAndPay } from "./card-update.ts";
+import { refundInvoice } from "./refunds.ts";
+import { handleStripeEvent } from "./events.ts";
+import { ensurePrice } from "./prices.ts";
+
+async function body(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+function send(res: ServerResponse, status: number, data: unknown, type = "application/json") {
+  res.writeHead(status, { "content-type": type });
+  res.end(type === "application/json" ? JSON.stringify(data, null, 2) : String(data));
+}
+
+const page = () =>
+  readFileSync(new URL("../public/index.html", import.meta.url), "utf8")
+    .replaceAll("{{GR4VY_ID}}", config.gr4vy.id)
+    .replaceAll("{{GR4VY_ENVIRONMENT}}", config.gr4vy.server);
+
+createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && url.pathname === "/") return send(res, 200, page(), "text/html");
+
+    if (req.method === "POST" && url.pathname === "/webhooks/stripe") {
+      if (!config.stripe.webhookSecret) return send(res, 500, { error: "STRIPE_WEBHOOK_SECRET not set" });
+      const event = stripe.webhooks.constructEvent(
+        await body(req),
+        req.headers["stripe-signature"] as string,
+        config.stripe.webhookSecret,
+      );
+      send(res, 200, { received: true }); // acknowledge first, then process
+      handleStripeEvent(event).then(console.log, (error) => console.error(event.id, error));
+      return;
+    }
+
+    const json = req.method === "POST" ? JSON.parse((await body(req)).toString() || "{}") : {};
+    if (req.method === "POST" && url.pathname === "/api/signup") {
+      const price = await ensurePrice(1999);
+      return send(res, 200, await startSignup({ email: json.email, priceId: price }));
+    }
+    if (req.method === "POST" && url.pathname === "/api/signup/complete") {
+      const result = await completeSignup({
+        subscriptionId: json.subscriptionId,
+        paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
+      });
+      return send(res, 200, { status: result.status, transaction: result.transaction.id, approvalUrl: result.approvalUrl });
+    }
+    if (req.method === "POST" && url.pathname === "/api/card-update") {
+      const result = await updateCardAndPay({
+        subscriptionId: json.subscriptionId,
+        paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
+      });
+      return send(res, 200, { transaction: result.transaction.status, invoice: result.invoice.status });
+    }
+    if (req.method === "POST" && url.pathname === "/api/refunds") {
+      return send(res, 200, await refundInvoice(json.invoiceId, json.amount));
+    }
+    send(res, 404, { error: "not found" });
+  } catch (error) {
+    console.error(error);
+    send(res, 500, { error: (error as Error).message });
+  }
+}).listen(config.port, () => console.log(`Listening on http://localhost:${config.port}`));
