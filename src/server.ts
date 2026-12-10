@@ -19,6 +19,12 @@ function send(res: ServerResponse, status: number, data: unknown, type = "applic
   res.end(type === "application/json" ? JSON.stringify(data, null, 2) : String(data));
 }
 
+// Each charge and refund is keyed on an ID the caller sends, so a missing one is refused.
+function requireId(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) throw Object.assign(new Error(`${name} is required`), { status: 400 });
+  return value;
+}
+
 const page = () =>
   readFileSync(new URL("../public/index.html", import.meta.url), "utf8")
     .replaceAll("{{GR4VY_ID}}", config.gr4vy.id)
@@ -50,7 +56,7 @@ createServer(async (req, res) => {
       const result = await completeSignup({
         subscriptionId: json.subscriptionId,
         paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
-        attemptId: json.attemptId,
+        attemptId: requireId(json.attemptId, "attemptId"),
       });
       return send(res, 200, { status: result.status, transaction: result.transaction.id, approvalUrl: result.approvalUrl });
     }
@@ -58,16 +64,17 @@ createServer(async (req, res) => {
       const result = await updateCardAndPay({
         subscriptionId: json.subscriptionId,
         paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
-        attemptId: json.attemptId,
+        attemptId: requireId(json.attemptId, "attemptId"),
       });
       return send(res, 200, { transaction: result.transaction.status, invoice: result.invoice.status });
     }
     if (req.method === "POST" && url.pathname === "/api/refunds") {
-      return send(res, 200, await refundInvoice(json.invoiceId, json.refundId, json.amount));
+      return send(res, 200, await refundInvoice(json.invoiceId, requireId(json.refundId, "refundId"), json.amount));
     }
     send(res, 404, { error: "not found" });
   } catch (error) {
-    console.error(error);
-    send(res, 500, { error: (error as Error).message });
+    const status = (error as { status?: number }).status ?? 500;
+    if (status >= 500) console.error(error);
+    send(res, status, { error: (error as Error).message });
   }
 }).listen(config.port, () => console.log(`Listening on http://localhost:${config.port}`));
