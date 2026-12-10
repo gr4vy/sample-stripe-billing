@@ -102,3 +102,7 @@ A production service adds these:
 ## Questions
 
 For questions about Gr4vy, contact your Gr4vy account team or see the [Gr4vy docs](https://docs.gr4vy.com). To report a problem with this sample, open an issue.
+
+## License
+
+[MIT](LICENSE)
