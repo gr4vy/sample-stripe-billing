@@ -69,6 +69,9 @@ export async function completeSignup(args: {
 }): Promise<{ transaction: Transaction; status: string; approvalUrl?: string }> {
   const subscription = await stripe.subscriptions.retrieve(args.subscriptionId, { expand: ["latest_invoice"] });
   const invoice = subscription.latest_invoice as Stripe.Invoice;
+  if (subscription.status !== "incomplete" || invoice.status !== "open") {
+    throw new Error(`Subscription ${subscription.id} is ${subscription.status}, nothing to pay`);
+  }
   const customerId = subscription.customer as string;
 
   let transaction = await gr4vy.transactions.create(
@@ -95,6 +98,10 @@ export async function completeSignup(args: {
   if (outcome === "buyer_approval_pending") {
     return { transaction, status: "buyer_approval_pending", approvalUrl: transaction.paymentMethod?.approvalUrl ?? undefined };
   }
+  if (outcome === "pending") {
+    // Still processing: report it when the transaction is final, and don't ask for another card.
+    return { transaction, status: "pending" };
+  }
   if (outcome !== "succeeded") {
     // Nothing is reported: the customer retries with another card on the same invoice.
     return { transaction, status: "declined" };
@@ -111,8 +118,4 @@ export async function completeSignup(args: {
   });
   const updated = await stripe.subscriptions.retrieve(subscription.id);
   return { transaction, status: updated.status };
-}
-
-export async function createCheckoutSession(): Promise<string> {
-  return (await gr4vy.checkoutSessions.create({})).id;
 }

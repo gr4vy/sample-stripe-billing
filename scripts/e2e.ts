@@ -10,6 +10,7 @@ import { handleStripeEvent } from "../src/events.ts";
 import { updateCardAndPay } from "../src/card-update.ts";
 import { refundInvoice } from "../src/refunds.ts";
 
+// Raw card numbers work only in a sandbox. The sign-up page uses a checkout session and Secure Fields instead.
 const card = (number = "4111111111111111") =>
   ({ method: "card", number, expirationDate: "12/30", securityCode: "123" }) as const;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

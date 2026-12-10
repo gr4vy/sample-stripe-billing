@@ -4,7 +4,6 @@ import { config } from "./config.ts";
 import { stripe } from "./clients.ts";
 import { startSignup, completeSignup } from "./signup.ts";
 import { updateCardAndPay } from "./card-update.ts";
-import { refundInvoice } from "./refunds.ts";
 import { handleStripeEvent } from "./events.ts";
 import { ensurePrice } from "./prices.ts";
 
@@ -19,8 +18,8 @@ function send(res: ServerResponse, status: number, data: unknown, type = "applic
   res.end(type === "application/json" ? JSON.stringify(data, null, 2) : String(data));
 }
 
-// Each charge and refund is keyed on an ID the caller sends, so a missing one is refused.
-function requireId(value: unknown, name: string): string {
+// Refuse a request with a missing or blank value. Each charge is keyed on the attempt ID.
+function required(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) throw Object.assign(new Error(`${name} is required`), { status: 400 });
   return value;
 }
@@ -37,39 +36,48 @@ createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/webhooks/stripe") {
       if (!config.stripe.webhookSecret) return send(res, 500, { error: "STRIPE_WEBHOOK_SECRET not set" });
-      const event = stripe.webhooks.constructEvent(
-        await body(req),
-        req.headers["stripe-signature"] as string,
-        config.stripe.webhookSecret,
-      );
+      let event;
+      try {
+        event = stripe.webhooks.constructEvent(
+          await body(req),
+          req.headers["stripe-signature"] as string,
+          config.stripe.webhookSecret,
+        );
+      } catch {
+        return send(res, 400, { error: "invalid signature" });
+      }
       send(res, 200, { received: true }); // acknowledge first, then process
       handleStripeEvent(event).then(console.log, (error) => console.error(event.id, error));
       return;
     }
 
-    const json = req.method === "POST" ? JSON.parse((await body(req)).toString() || "{}") : {};
+    let json: Record<string, unknown> = {};
+    if (req.method === "POST") {
+      try {
+        json = JSON.parse((await body(req)).toString() || "{}");
+      } catch {
+        return send(res, 400, { error: "invalid JSON" });
+      }
+    }
     if (req.method === "POST" && url.pathname === "/api/signup") {
       const price = await ensurePrice(1999);
-      return send(res, 200, await startSignup({ email: json.email, priceId: price }));
+      return send(res, 200, await startSignup({ email: required(json.email, "email"), priceId: price }));
     }
     if (req.method === "POST" && url.pathname === "/api/signup/complete") {
       const result = await completeSignup({
-        subscriptionId: json.subscriptionId,
-        paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
-        attemptId: requireId(json.attemptId, "attemptId"),
+        subscriptionId: required(json.subscriptionId, "subscriptionId"),
+        paymentMethod: { method: "checkout-session", id: required(json.checkoutSessionId, "checkoutSessionId") },
+        attemptId: required(json.attemptId, "attemptId"),
       });
       return send(res, 200, { status: result.status, transaction: result.transaction.id, approvalUrl: result.approvalUrl });
     }
     if (req.method === "POST" && url.pathname === "/api/card-update") {
       const result = await updateCardAndPay({
-        subscriptionId: json.subscriptionId,
-        paymentMethod: { method: "checkout-session", id: json.checkoutSessionId },
-        attemptId: requireId(json.attemptId, "attemptId"),
+        subscriptionId: required(json.subscriptionId, "subscriptionId"),
+        paymentMethod: { method: "checkout-session", id: required(json.checkoutSessionId, "checkoutSessionId") },
+        attemptId: required(json.attemptId, "attemptId"),
       });
       return send(res, 200, { transaction: result.transaction.status, invoice: result.invoice.status });
-    }
-    if (req.method === "POST" && url.pathname === "/api/refunds") {
-      return send(res, 200, await refundInvoice(json.invoiceId, requireId(json.refundId, "refundId"), json.amount));
     }
     send(res, 404, { error: "not found" });
   } catch (error) {
@@ -77,4 +85,5 @@ createServer(async (req, res) => {
     if (status >= 500) console.error(error);
     send(res, status, { error: (error as Error).message });
   }
-}).listen(config.port, () => console.log(`Listening on http://localhost:${config.port}`));
+  // A sample for one machine: it listens on localhost only, and its routes don't authenticate the caller.
+}).listen(config.port, "127.0.0.1", () => console.log(`Listening on http://localhost:${config.port}`));

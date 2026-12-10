@@ -38,16 +38,13 @@ export async function updateCardAndPay(args: {
   );
   transaction = await waitForFinalStatus(transaction);
 
-  let stripePaymentMethodId = (subscription.default_payment_method as string | null) ?? undefined;
-  if (outcomeOf(transaction) === "succeeded" && transaction.paymentMethod?.id) {
-    const paymentMethod = await linkStoredCard({
-      customerId,
-      subscriptionId: subscription.id,
-      gr4vyPaymentMethodId: transaction.paymentMethod.id,
-    });
-    stripePaymentMethodId = paymentMethod.id;
-  }
-  if (!stripePaymentMethodId) throw new Error("No Stripe payment method to report against");
-  await reportOutcome({ invoice, transaction, stripePaymentMethodId, customerPresence: "on_session" });
+  // As at sign-up, a new card that doesn't succeed isn't reported: Stripe keeps retrying the old card.
+  if (outcomeOf(transaction) !== "succeeded" || !transaction.paymentMethod?.id) return { transaction, invoice };
+  const paymentMethod = await linkStoredCard({
+    customerId,
+    subscriptionId: subscription.id,
+    gr4vyPaymentMethodId: transaction.paymentMethod.id,
+  });
+  await reportOutcome({ invoice, transaction, stripePaymentMethodId: paymentMethod.id, customerPresence: "on_session" });
   return { transaction, invoice: await stripe.invoices.retrieve(invoice.id!) };
 }
