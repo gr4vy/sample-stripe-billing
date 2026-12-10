@@ -51,7 +51,8 @@ export async function chargeStoredCard(args: {
       metadata: { stripe_invoice_id: args.invoiceId, stripe_event_id: args.attemptKey },
     },
     undefined,
-    // A redelivered webhook reuses the key and never charges twice; a new retry gets a new key.
+    // A redelivered webhook reuses the key and gets the first transaction back for 24 hours.
+    // A new retry gets a new key.
     args.attemptKey,
   );
   return waitForFinalStatus(transaction);

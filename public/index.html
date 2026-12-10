@@ -57,6 +57,7 @@
         const result = await post("/api/signup/complete", {
           subscriptionId: signup.subscriptionId,
           checkoutSessionId: signup.checkoutSessionId,
+          attemptId: crypto.randomUUID(),
         });
         if (result.approvalUrl) return (window.location.href = result.approvalUrl);
         $("result").hidden = false;

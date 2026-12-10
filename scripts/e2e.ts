@@ -1,6 +1,7 @@
 // End-to-end run against the Gr4vy sandbox (Card Simulator) and Stripe test mode, using
 // a Stripe test clock to move subscriptions through renewals and retries.
 // Card Simulator amounts: 200011 = insufficient_funds (soft), 200001 = canceled_payment_method (hard).
+import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { gr4vy, stripe } from "../src/clients.ts";
 import { ensurePrice } from "../src/prices.ts";
@@ -69,7 +70,7 @@ async function processAttempts(customerId: string, expected: number, since: numb
 
 async function signUp(clock: Stripe.TestHelpers.TestClock, email: string, priceId: string) {
   const started = await startSignup({ email, priceId, testClock: clock.id });
-  const done = await completeSignup({ subscriptionId: started.subscriptionId, paymentMethod: card() });
+  const done = await completeSignup({ subscriptionId: started.subscriptionId, paymentMethod: card(), attemptId: randomUUID() });
   log("signup", started.subscriptionId, "->", done.status, done.transaction.id, done.transaction.status);
   return { ...started, ...done };
 }
@@ -125,7 +126,7 @@ await scenario("A", async () => {
   const after = (await gr4vy.transactions.list({ externalIdentifier: renewal.id, limit: 10 })).result.items.length;
   check("A duplicate delivery creates no second transaction", before === after, `before ${before} after ${after}, replay ${replay.status}`);
 
-  const refund = await refundInvoice(renewal.id!, 500);
+  const refund = await refundInvoice(renewal.id!, randomUUID(), 500);
   const record = await stripe.paymentRecords.retrieve(refund.paymentRecordId);
   check("A partial refund reaches Stripe", record.amount_refunded.value === 500, JSON.stringify(refund));
 });
@@ -155,7 +156,7 @@ await scenario("B", async () => {
     await handleStripeEvent(retryEvent);
     check("B Stripe sends a new event for the retry", retry.length === 1, retry.join(" | "));
     const transactions = (await gr4vy.transactions.list({ externalIdentifier: invoice.id!, limit: 10 })).result.items;
-    check("B the retry creates a second Gr4vy transaction", transactions.length === 2, `${transactions.length} transaction(s)`);
+    check("B the retry creates a second transaction", transactions.length === 2, `${transactions.length} transaction(s)`);
     const payments = await stripe.invoicePayments.list({ invoice: invoice.id!, limit: 10 });
     const records = payments.data.filter((p) => p.payment.type === "payment_record");
     check("B the retry is an attempt on the same payment record", records.length === 1, `${records.length} payment record(s)`);
@@ -169,7 +170,7 @@ await scenario("B", async () => {
   // Bring the amount back to one the simulator approves, then pay with a new card.
   invoice = await stripe.invoices.retrieve(invoice.id!);
   await stripe.creditNotes.create({ invoice: invoice.id!, amount: invoice.amount_remaining - 1999, reason: "order_change" });
-  const update = await updateCardAndPay({ subscriptionId: b.subscriptionId, paymentMethod: card("5555555555554444") });
+  const update = await updateCardAndPay({ subscriptionId: b.subscriptionId, paymentMethod: card("5555555555554444"), attemptId: randomUUID() });
   const paid = await waitFor(() => stripe.invoices.retrieve(invoice.id!), (i) => i.status === "paid");
   subscription = await waitFor(() => stripe.subscriptions.retrieve(b.subscriptionId), (s) => s.status === "active");
   check("B new card pays the open invoice", paid.status === "paid", `${update.transaction.status} ${paid.status} amount_paid ${paid.amount_paid}`);
@@ -191,5 +192,6 @@ await scenario("C", async () => {
 });
 
 console.log("\nSummary");
-for (const [name, ok, detail] of checks) console.log(ok ? "PASS" : "FAIL", "-", name, detail ? `(${detail})` : "");
+for (const [name, ok, detail] of checks) console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`);
+console.log(`\n${checks.filter(([, ok]) => ok).length} of ${checks.length} checks passed`);
 process.exit(checks.every(([, ok]) => ok) ? 0 : 1);

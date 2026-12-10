@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import type { TransactionCreate } from "@gr4vy/sdk/models/components/index.js";
 import { config } from "./config.ts";
@@ -12,6 +11,7 @@ import { reportOutcome } from "./report.ts";
 export async function updateCardAndPay(args: {
   subscriptionId: string;
   paymentMethod: TransactionCreate["paymentMethod"]; // a checkout session in the browser flow
+  attemptId: string; // one ID for each card the customer submits, as in completeSignup
 }) {
   const subscription = await stripe.subscriptions.retrieve(args.subscriptionId, { expand: ["latest_invoice"] });
   const invoice = subscription.latest_invoice as Stripe.Invoice;
@@ -34,8 +34,7 @@ export async function updateCardAndPay(args: {
       metadata: { stripe_invoice_id: invoice.id!, stripe_card_update: "true" },
     },
     undefined,
-    // One key per checkout session, so a double-clicked submit charges once.
-    `${invoice.id}-card-update-${args.paymentMethod && "id" in args.paymentMethod ? args.paymentMethod.id : randomUUID()}`,
+    `${invoice.id}-card-update-${args.attemptId}`,
   );
   transaction = await waitForFinalStatus(transaction);
 

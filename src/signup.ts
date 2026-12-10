@@ -63,6 +63,9 @@ type FirstPaymentMethod = TransactionCreate["paymentMethod"];
 export async function completeSignup(args: {
   subscriptionId: string;
   paymentMethod: FirstPaymentMethod; // a checkout session in the browser flow
+  // One ID for each card the customer submits. A repeated request with the same ID
+  // charges once, and a new card after a decline gets a new ID and a new charge.
+  attemptId: string;
 }): Promise<{ transaction: Transaction; status: string; approvalUrl?: string }> {
   const subscription = await stripe.subscriptions.retrieve(args.subscriptionId, { expand: ["latest_invoice"] });
   const invoice = subscription.latest_invoice as Stripe.Invoice;
@@ -84,7 +87,7 @@ export async function completeSignup(args: {
       metadata: { stripe_invoice_id: invoice.id!, stripe_subscription_id: subscription.id },
     },
     undefined,
-    `${invoice.id}-first`,
+    `${invoice.id}-${args.attemptId}`,
   );
   transaction = await waitForFinalStatus(transaction);
 
