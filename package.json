@@ -2,6 +2,9 @@
   "name": "sample-stripe-billing",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "description": "Stripe Billing subscriptions with Gr4vy charging, storing and refunding the cards",
+  "repository": "github:gr4vy/sample-stripe-billing",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -17,7 +20,7 @@
     "stripe": "^23.3.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^24.0.0",
     "typescript": "^7.0.2"
   }
 }

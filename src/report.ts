@@ -8,13 +8,13 @@ const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 // Find a payment record on this invoice that a new attempt can be added to. An attempt
 // carries no amount, so a record is reused only while the amount due is unchanged.
-async function reusablePaymentRecord(invoice: Stripe.Invoice): Promise<string | undefined> {
+async function reusablePaymentRecord(invoice: Stripe.Invoice): Promise<Stripe.PaymentRecord | undefined> {
   const payments = await stripe.invoicePayments.list({ invoice: invoice.id!, limit: 10 });
   for (const payment of payments.data) {
     const ref = payment.payment.payment_record;
     if (!ref || payment.status === "paid") continue;
     const record = typeof ref === "string" ? await stripe.paymentRecords.retrieve(ref) : ref;
-    if (record.amount_requested.value === invoice.amount_remaining) return record.id;
+    if (record.amount_requested.value === invoice.amount_remaining) return record;
   }
   return undefined;
 }
@@ -44,10 +44,13 @@ export async function reportOutcome(args: {
 
   // A redelivered event must not report the same Gr4vy transaction twice.
   const idempotent = (step: string) => ({ idempotencyKey: `${step}-${transaction.id}` });
-  const recordId = await reusablePaymentRecord(invoice);
+  const existing = await reusablePaymentRecord(invoice);
   let record: Stripe.PaymentRecord;
-  if (recordId) {
-    record = await stripe.paymentRecords.reportPaymentAttempt(recordId, {
+  if (existing?.processor_details?.custom?.payment_reference === transaction.id) {
+    // A replay of the report that created this record: it is already on the invoice.
+    record = existing;
+  } else if (existing) {
+    record = await stripe.paymentRecords.reportPaymentAttempt(existing.id, {
       initiated_at: initiatedAt,
       payment_method_details: { payment_method: args.stripePaymentMethodId },
       metadata,

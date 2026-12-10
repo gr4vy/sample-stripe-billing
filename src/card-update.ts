@@ -38,16 +38,20 @@ export async function updateCardAndPay(args: {
   );
   transaction = await waitForFinalStatus(transaction);
 
-  let stripePaymentMethodId = (subscription.default_payment_method as string | null) ?? undefined;
-  if (outcomeOf(transaction) === "succeeded" && transaction.paymentMethod?.id) {
-    const paymentMethod = await linkStoredCard({
-      customerId,
-      subscriptionId: subscription.id,
-      gr4vyPaymentMethodId: transaction.paymentMethod.id,
-    });
-    stripePaymentMethodId = paymentMethod.id;
+  // As at sign-up: send the customer to approve the payment, wait for a pending one, and
+  // report nothing for a decline, so Stripe keeps retrying the old card.
+  const outcome = outcomeOf(transaction);
+  if (outcome === "buyer_approval_pending") {
+    return { transaction, invoice, status: outcome, approvalUrl: transaction.paymentMethod?.approvalUrl ?? undefined };
   }
-  if (!stripePaymentMethodId) throw new Error("No Stripe payment method to report against");
-  await reportOutcome({ invoice, transaction, stripePaymentMethodId, customerPresence: "on_session" });
-  return { transaction, invoice: await stripe.invoices.retrieve(invoice.id!) };
+  if (outcome === "pending") return { transaction, invoice, status: outcome };
+  if (outcome !== "succeeded") return { transaction, invoice, status: "declined" };
+  if (!transaction.paymentMethod?.id) throw new Error(`Transaction ${transaction.id} succeeded but stored no payment method`);
+  const paymentMethod = await linkStoredCard({
+    customerId,
+    subscriptionId: subscription.id,
+    gr4vyPaymentMethodId: transaction.paymentMethod.id,
+  });
+  await reportOutcome({ invoice, transaction, stripePaymentMethodId: paymentMethod.id, customerPresence: "on_session" });
+  return { transaction, invoice: await stripe.invoices.retrieve(invoice.id!), status: "succeeded" };
 }
