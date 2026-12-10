@@ -147,6 +147,12 @@ await scenario("B", async () => {
   check("B subscription is past_due", subscription.status === "past_due", subscription.status);
   check("B decline class stamped soft", invoice.metadata?.gr4vy_decline_class === "soft", JSON.stringify(invoice.metadata));
   check("B Stripe schedules a retry", !!invoice.next_payment_attempt, String(invoice.next_payment_attempt));
+  // Deliver the decline event a second time: the record that report created isn't given a second attempt.
+  await handleStripeEvent(await stripe.events.retrieve(lastEvent.get(b.customerId)!));
+  const declineRecord = (await stripe.invoicePayments.list({ invoice: invoice.id!, limit: 10 })).data
+    .find((p) => p.payment.type === "payment_record")?.payment.payment_record as string;
+  const declineAttempts = await stripe.paymentAttemptRecords.list({ payment_record: declineRecord });
+  check("B a redelivered decline is reported once", declineAttempts.data.length === 1, `${declineAttempts.data.length} attempt(s) on the record`);
 
   if (invoice.next_payment_attempt) {
     since = Math.floor(Date.now() / 1000) - 5;

@@ -38,13 +38,19 @@ export async function updateCardAndPay(args: {
   );
   transaction = await waitForFinalStatus(transaction);
 
-  // As at sign-up, a new card that doesn't succeed isn't reported: Stripe keeps retrying the old card.
-  if (outcomeOf(transaction) !== "succeeded" || !transaction.paymentMethod?.id) return { transaction, invoice };
+  // As at sign-up: send the customer to approve the payment, wait for a pending one, and
+  // report nothing for a decline, so Stripe keeps retrying the old card.
+  const outcome = outcomeOf(transaction);
+  if (outcome === "buyer_approval_pending") {
+    return { transaction, invoice, status: outcome, approvalUrl: transaction.paymentMethod?.approvalUrl ?? undefined };
+  }
+  if (outcome === "pending") return { transaction, invoice, status: outcome };
+  if (outcome !== "succeeded" || !transaction.paymentMethod?.id) return { transaction, invoice, status: "declined" };
   const paymentMethod = await linkStoredCard({
     customerId,
     subscriptionId: subscription.id,
     gr4vyPaymentMethodId: transaction.paymentMethod.id,
   });
   await reportOutcome({ invoice, transaction, stripePaymentMethodId: paymentMethod.id, customerPresence: "on_session" });
-  return { transaction, invoice: await stripe.invoices.retrieve(invoice.id!) };
+  return { transaction, invoice: await stripe.invoices.retrieve(invoice.id!), status: "succeeded" };
 }

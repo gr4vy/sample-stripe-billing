@@ -80,7 +80,7 @@ createServer(async (req, res) => {
         paymentMethod: { method: "checkout-session", id: required(json.checkoutSessionId, "checkoutSessionId") },
         attemptId: required(json.attemptId, "attemptId"),
       });
-      return send(res, 200, { transaction: result.transaction.status, invoice: result.invoice.status });
+      return send(res, 200, { status: result.status, transaction: result.transaction.id, invoice: result.invoice.status, approvalUrl: result.approvalUrl });
     }
     send(res, 404, { error: "not found" });
   } catch (error) {
