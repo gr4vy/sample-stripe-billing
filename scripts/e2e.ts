@@ -155,7 +155,7 @@ await scenario("B", async () => {
     await handleStripeEvent(retryEvent);
     check("B Stripe sends a new event for the retry", retry.length === 1, retry.join(" | "));
     const transactions = (await gr4vy.transactions.list({ externalIdentifier: invoice.id!, limit: 10 })).result.items;
-    check("B the retry creates a second Gr4vy transaction", transactions.length === 2, `${transactions.length} transaction(s)`);
+    check("B the retry creates a second transaction", transactions.length === 2, `${transactions.length} transaction(s)`);
     const payments = await stripe.invoicePayments.list({ invoice: invoice.id!, limit: 10 });
     const records = payments.data.filter((p) => p.payment.type === "payment_record");
     check("B the retry is an attempt on the same payment record", records.length === 1, `${records.length} payment record(s)`);
@@ -191,5 +191,6 @@ await scenario("C", async () => {
 });
 
 console.log("\nSummary");
-for (const [name, ok, detail] of checks) console.log(ok ? "PASS" : "FAIL", "-", name, detail ? `(${detail})` : "");
+for (const [name, ok, detail] of checks) console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`);
+console.log(`\n${checks.filter(([, ok]) => ok).length} of ${checks.length} checks passed`);
 process.exit(checks.every(([, ok]) => ok) ? 0 : 1);
