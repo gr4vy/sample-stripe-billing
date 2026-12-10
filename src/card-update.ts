@@ -45,7 +45,8 @@ export async function updateCardAndPay(args: {
     return { transaction, invoice, status: outcome, approvalUrl: transaction.paymentMethod?.approvalUrl ?? undefined };
   }
   if (outcome === "pending") return { transaction, invoice, status: outcome };
-  if (outcome !== "succeeded" || !transaction.paymentMethod?.id) return { transaction, invoice, status: "declined" };
+  if (outcome !== "succeeded") return { transaction, invoice, status: "declined" };
+  if (!transaction.paymentMethod?.id) throw new Error(`Transaction ${transaction.id} succeeded but stored no payment method`);
   const paymentMethod = await linkStoredCard({
     customerId,
     subscriptionId: subscription.id,

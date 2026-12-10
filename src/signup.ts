@@ -69,6 +69,12 @@ export async function completeSignup(args: {
 }): Promise<{ transaction: Transaction; status: string; approvalUrl?: string }> {
   const subscription = await stripe.subscriptions.retrieve(args.subscriptionId, { expand: ["latest_invoice"] });
   const invoice = subscription.latest_invoice as Stripe.Invoice;
+  if (invoice.status === "paid") {
+    // A repeated request after the first one paid the invoice: return that payment.
+    const page = await gr4vy.transactions.list({ externalIdentifier: invoice.id!, status: ["capture_succeeded"], limit: 1 });
+    const paid = page.result.items[0];
+    if (paid) return { transaction: await gr4vy.transactions.get(paid.id), status: subscription.status };
+  }
   if (subscription.status !== "incomplete" || invoice.status !== "open") {
     throw new Error(`Subscription ${subscription.id} is ${subscription.status}, nothing to pay`);
   }
